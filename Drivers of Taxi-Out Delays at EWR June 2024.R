@@ -3,13 +3,14 @@ rm(list = ls())
 library(MASS)
 library(car)
 library(lmtest)
+library(sandwich)  # robust standard errors
 
-setwd("C:/Users/krupa/OneDrive/Desktop/MBS/Spring 2026/Applied Regression/Final Project")
-
+# Keep this script and the CSV in the same folder.
 df <- read.csv("EWR_June24_Dataset.csv")
 
 # Date variables
-df$FL_DATE <- as.Date(df$FL_DATE, format = "%m/%d/%Y")
+df$FL_DATE <- as.Date(df$FL_DATE)
+stopifnot(!anyNA(df$FL_DATE))
 df$DAY_OF_MONTH <- as.numeric(format(df$FL_DATE, "%d"))
 
 # Convert categorical variables
@@ -84,7 +85,9 @@ summary(full_model)
 anova(full_model)
 
 # Multicollinearity check
-vif(full_model)
+# IS_WEEKEND is fully determined by DAY_OF_WEEK, so vif() stops with an error if
+# both are included. Leaving it out here does not change the fitted model.
+vif(update(full_model, . ~ . - IS_WEEKEND))
 
 # -------------------------------
 # MODEL 2: Stepwise Model
@@ -147,6 +150,21 @@ abline(h = 4 / nrow(df), col = "red", lty = 2)
 dwtest(final_model)
 
 # -------------------------------
+# Robust p-values
+# -------------------------------
+# Newey-West standard errors allow for unequal variance and for autocorrelation across 30 flights.
+# The rows must stay in departure order.
+
+robust_vcov <- NeweyWest(final_model, lag = 30, prewhite = FALSE, adjust = FALSE)
+robust_results <- coeftest(final_model, vcov. = robust_vcov)
+robust_results
+robust_intervals <- coefci(final_model, vcov. = robust_vcov)
+robust_intervals
+
+# Rain needs care. The 116 rainy flights come from only 17 hourly weather
+# reports on 7 days, so they are far from 116 independent observations.
+
+# -------------------------------
 # Performance metrics
 # -------------------------------
 
@@ -171,3 +189,4 @@ capture.output(summary(full_model), file = "taxi_full_model_summary.txt")
 capture.output(summary(final_model), file = "taxi_final_model_summary.txt")
 capture.output(anova(full_model), file = "taxi_full_model_anova.txt")
 capture.output(anova(final_model), file = "taxi_final_model_anova.txt")
+capture.output(robust_results, file = "taxi_final_model_robust.txt")
